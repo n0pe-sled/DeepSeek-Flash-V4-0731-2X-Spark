@@ -1,0 +1,5 @@
+.env
+.env.head
+.env.worker
+cache/
+

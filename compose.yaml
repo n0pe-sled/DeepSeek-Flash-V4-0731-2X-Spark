@@ -1,0 +1,107 @@
+name: deepseek-v4-flash-0731
+
+x-common-environment: &common-environment
+  MODEL_ID: ${MODEL_ID:-deepseek-ai/DeepSeek-V4-Flash-0731}
+  HF_TOKEN: ${HF_TOKEN:-}
+  HF_HOME: /root/.cache/huggingface
+  HEAD_IP: ${HEAD_IP:?Set HEAD_IP in the node env file}
+  NODE_IP: ${NODE_IP:?Set NODE_IP in the node env file}
+  IFACE_NAME: ${IFACE_NAME:-enp1s0f1np1}
+  IB_IF: ${IB_IF:-rocep1s0f1,roceP2p1s0f1}
+  NCCL_SOCKET_IFNAME: ${IFACE_NAME:-enp1s0f1np1}
+  GLOO_SOCKET_IFNAME: ${IFACE_NAME:-enp1s0f1np1}
+  TP_SOCKET_IFNAME: ${IFACE_NAME:-enp1s0f1np1}
+  UCX_NET_DEVICES: ${IFACE_NAME:-enp1s0f1np1}
+  NCCL_IB_HCA: ${IB_IF:-rocep1s0f1,roceP2p1s0f1}
+  NCCL_IB_DISABLE: "0"
+  NCCL_DEBUG: INFO
+  RAY_memory_monitor_refresh_ms: "0"
+  VLLM_HOST_IP: ${NODE_IP:?Set NODE_IP in the node env file}
+  VLLM_ALLREDUCE_USE_SYMM_MEM: "0"
+  PYTHONUNBUFFERED: "1"
+  VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+  VLLM_TRITON_MLA_SPARSE: "1"
+  VLLM_SPARSE_INDEXER_MAX_LOGITS_MB: "256"
+  VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS: "0"
+  VLLM_SKIP_INIT_MEMORY_CHECK: "1"
+  VLLM_CACHE_ROOT: /cache/huggingface/sr-cache/vllm
+  FLASHINFER_WORKSPACE_BASE: /cache/huggingface/sr-cache/vllm
+  FLASHINFER_CUBIN_DIR: /cache/huggingface/sr-cache/flashinfer-cubin
+  DG_JIT_CACHE_DIR: /cache/huggingface/sr-cache/deepgemm
+  TILELANG_CACHE_DIR: /cache/huggingface/sr-cache/tilelang
+  TORCHINDUCTOR_CACHE_DIR: /cache/huggingface/sr-cache/inductor
+  TRITON_CACHE_DIR: /cache/huggingface/sr-cache/triton
+  TORCH_EXTENSIONS_DIR: /cache/huggingface/sr-cache/torch-ext
+  HF_HUB_DISABLE_XET: "1"
+  VLLM_USE_FLASHINFER_SAMPLER: "1"
+  VLLM_USE_B12X_WO_PROJECTION: "1"
+  VLLM_USE_B12X_MOE: "1"
+  VLLM_USE_B12X_MHC: "1"
+  VLLM_B12X_W4A16_FORCE_BLOCKS_PER_SM: "0"
+  VLLM_B12X_W4A16_FORCE_BLOCKS_MAX_M: "16"
+  B12X_W4A16_TC_DECODE: "0"
+  VLLM_DSPARK_CONFIDENCE_THRESHOLD: "0.0"
+  VLLM_DSPARK_CONFIDENCE_SCHEDULER: "off"
+  VLLM_DSPARK_LOCAL_ARGMAX: "1"
+  VLLM_DSPARK_REPLICATE_MARKOV_W1: "1"
+  VLLM_DSPARK_FUSED_MARKOV_ARGMAX: "0"
+  VLLM_DSPARK_GPU_REJECTED_CONTEXT_MASK: "1"
+  VLLM_DSPARK_REFERENCE_KV_QUANT_DEQUANT: "0"
+  VLLM_DSPARK_HARDWARE_SCHEDULER_EARLY_STOP: "1"
+  VLLM_DSV4_B12X_COMPRESSED_MLA: "0"
+  VLLM_DSV4_DSPARK_DEFER_TARGET_CAPTURE: "0"
+  VLLM_DSV4_DSPARK_DEFER_TARGET_CAPTURE_EXACT: "0"
+  DSPARK_SLOT_CLAMP: "1"
+  TORCH_CUDA_ARCH_LIST: 12.1a
+  FLASHINFER_CUDA_ARCH_LIST: 12.1a
+  FLASHINFER_DISABLE_VERSION_CHECK: "1"
+  TILELANG_CLEANUP_TEMP_FILES: "1"
+  DG_JIT_USE_NVRTC: "0"
+  DG_JIT_NVCC_COMPILER: /opt/env/bin/nvcc
+  MAX_JOBS: "4"
+  PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  NCCL_CUMEM_ENABLE: "0"
+  NCCL_NVLS_ENABLE: "0"
+
+x-common-service: &common-service
+  image: ${VLLM_IMAGE:-ghcr.io/bjk110/vllm-spark@sha256:d8492e7677cf1b9aaa3344e0e6865efc468454013eee5ebabac85be90af027be}
+  restart: unless-stopped
+  network_mode: host
+  ipc: host
+  privileged: true
+  gpus: all
+  environment: *common-environment
+  volumes:
+    - ./cache/huggingface:/root/.cache/huggingface
+    - ./cache/huggingface:/cache/huggingface
+    - ./cache/vllm:/root/.cache/vllm
+    - ./cache/flashinfer:/root/.cache/flashinfer
+    - ./scripts:/workspace/cluster:ro
+  ulimits:
+    memlock: -1
+    stack: 67108864
+
+services:
+  head:
+    <<: *common-service
+    profiles: [head]
+    container_name: deepseek-v4-flash-0731-head
+    hostname: deepseek-v4-head
+    entrypoint: ["/bin/bash", "/workspace/cluster/start-head.sh"]
+    environment:
+      <<: *common-environment
+      SERVED_MODEL_NAME: ${SERVED_MODEL_NAME:-deepseek-v4-flash-0731}
+      MAX_MODEL_LEN: ${MAX_MODEL_LEN:-1048576}
+      GPU_MEMORY_UTILIZATION: ${GPU_MEMORY_UTILIZATION:-0.78}
+      MAX_NUM_SEQS: ${MAX_NUM_SEQS:-12}
+      MAX_NUM_BATCHED_TOKENS: ${MAX_NUM_BATCHED_TOKENS:-8192}
+      NUM_SPECULATIVE_TOKENS: ${NUM_SPECULATIVE_TOKENS:-3}
+      VLLM_ENGINE_READY_TIMEOUT_S: "3600"
+
+  worker:
+    <<: *common-service
+    profiles: [worker]
+    container_name: deepseek-v4-flash-0731-worker
+    hostname: deepseek-v4-worker
+    entrypoint: ["/bin/bash", "/workspace/cluster/start-worker.sh"]
+
